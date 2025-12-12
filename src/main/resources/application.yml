@@ -1,0 +1,47 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: doc-mind
+
+  # 1. \u6570\u636E\u5E93\u914D\u7F6E
+  datasource:
+    url: jdbc:mysql://localhost:3306/doc_mind?useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true
+    username: root
+    password: 123456
+    driver-class-name: com.mysql.cj.jdbc.Driver
+
+  # JPA \u914D\u7F6E (\u81EA\u52A8\u5EFA\u8868)
+  jpa:
+    hibernate:
+      ddl-auto: update # \u7B2C\u4E00\u6B21\u8FD0\u884C\u4F1A\u81EA\u52A8\u521B\u5EFA\u8868\uFF0C\u540E\u7EED\u66F4\u65B0\u8868\u7ED3\u6784
+    show-sql: false
+    properties:
+      hibernate:
+        format_sql: true
+
+  # 2. AI \u6A21\u578B\u914D\u7F6E
+  ai:
+    # --- \u672C\u5730 Ollama \u914D\u7F6E (Qwen) ---
+    ollama:
+      base-url: http://localhost:11434
+      chat:
+        model: qwen3:8b
+        options:
+          temperature: 0.7 # 0-1\u4E4B\u95F4\uFF0C\u8D8A\u5927\u8D8A\u6709\u521B\u9020\u529B\uFF0C\u6458\u8981\u5EFA\u8BAE 0.5-0.7
+
+    # --- \u4E91\u7AEF DeepSeek \u914D\u7F6E (\u590D\u7528 OpenAI \u534F\u8BAE) ---
+    deepseek:
+      api-key: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+      base-url: https://api.deepseek.com
+      chat:
+        model: deepseek-chat # DeepSeek V3 \u7684\u6A21\u578B\u4EE3\u7801
+        options:
+          temperature: 0.7
+
+  # \u6587\u4EF6\u4E0A\u4F20\u9650\u5236
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 10MB

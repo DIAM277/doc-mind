@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DocMind - 智能文档摘要助手</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+
+    <style>
+        .markdown-body h1 { font-size: 1.5em; font-weight: bold; margin-top: 1em; margin-bottom: 0.5em; }
+        .markdown-body h2 { font-size: 1.25em; font-weight: bold; margin-top: 1em; margin-bottom: 0.5em; }
+        .markdown-body ul { list-style-type: disc; padding-left: 1.5em; margin-bottom: 1em; }
+        .markdown-body p { margin-bottom: 1em; line-height: 1.6; }
+        .markdown-body strong { color: #2563eb; } /* 重点文字标蓝 */
+    </style>
+</head>
+<body class="bg-gray-100 h-screen flex flex-col items-center">
+
+<div id="app" class="w-full max-w-6xl p-6 h-full flex flex-col">
+    <header class="mb-6 flex justify-between items-center">
+        <h1 class="text-3xl font-bold text-gray-800">🧠 DocMind <span class="text-blue-600 text-lg">智能文档摘要</span></h1>
+        <span class="text-gray-500 text-sm">基于 Spring AI + DeepSeek/Qwen</span>
+    </header>
+
+    <div class="flex flex-1 gap-6 overflow-hidden">
+
+        <div class="w-1/3 bg-white p-6 rounded-xl shadow-lg flex flex-col gap-6">
+
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-2">📄 上传文档 (PDF/Word/TXT)</label>
+                <div class="border-2 border-dashed border-gray-300 rounded-lg p-6 text-center hover:border-blue-500 transition cursor-pointer relative">
+                    <input type="file" @change="handleFileUpload" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer">
+                    <div v-if="!selectedFile" class="text-gray-400">
+                        <p>点击或拖拽文件到这里</p>
+                    </div>
+                    <div v-else class="text-blue-600 font-semibold">
+                        已选择: {{ selectedFile.name }}
+                    </div>
+                </div>
+            </div>
+
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-2">🤖 选择模型</label>
+                <div class="flex bg-gray-100 p-1 rounded-lg">
+                    <button @click="useCloud = false"
+                            :class="{'bg-white shadow text-blue-600': !useCloud, 'text-gray-500': useCloud}"
+                            class="flex-1 py-2 rounded-md text-sm font-medium transition">
+                        💻 本地 Qwen (隐私)
+                    </button>
+                    <button @click="useCloud = true"
+                            :class="{'bg-white shadow text-purple-600': useCloud, 'text-gray-500': !useCloud}"
+                            class="flex-1 py-2 rounded-md text-sm font-medium transition">
+                        ☁️ 云端 DeepSeek (增强)
+                    </button>
+                </div>
+            </div>
+
+            <div>
+                <label class="block text-sm font-medium text-gray-700 mb-2">🎨 摘要风格</label>
+                <select v-model="style" class="w-full border-gray-300 rounded-md shadow-sm p-2 border focus:ring-blue-500 focus:border-blue-500">
+                    <option value="标准简洁">标准简洁</option>
+                    <option value="学术严谨">学术严谨 (适合论文)</option>
+                    <option value="幽默风趣">幽默风趣 (适合博客)</option>
+                    <option value="小学生都能看懂">简单易懂 (小白模式)</option>
+                    <option value="列点形式 (Bullet Points)">列点清单 (高效阅读)</option>
+                </select>
+            </div>
+
+            <button @click="submit" :disabled="loading || !selectedFile"
+                    class="w-full bg-blue-600 text-white py-3 rounded-lg font-bold hover:bg-blue-700 transition disabled:bg-gray-400 disabled:cursor-not-allowed flex justify-center items-center">
+                    <span v-if="loading">
+                        <svg class="animate-spin -ml-1 mr-3 h-5 w-5 text-white" fill="none" viewBox="0 0 24 24">
+                            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                        </svg>
+                        生成中...
+                    </span>
+                <span v-else>🚀 开始生成摘要</span>
+            </button>
+        </div>
+
+        <div class="w-2/3 bg-white p-6 rounded-xl shadow-lg flex flex-col overflow-hidden relative">
+            <div class="flex justify-between items-center mb-4 border-b pb-2">
+                <h2 class="text-lg font-bold text-gray-700">📄 生成结果</h2>
+                <span v-if="resultFrom" class="text-xs px-2 py-1 bg-green-100 text-green-700 rounded-full border border-green-200">
+                        {{ resultFrom }}
+                    </span>
+            </div>
+
+            <div class="flex-1 overflow-y-auto markdown-body text-gray-800" v-html="parsedResult">
+                <div v-if="!result" class="h-full flex flex-col justify-center items-center text-gray-400">
+                    <svg class="w-16 h-16 mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
+                    <p>请在左侧上传文档并点击生成</p>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    const { createApp, ref, computed } = Vue;
+
+    createApp({
+        setup() {
+            const selectedFile = ref(null);
+            const useCloud = ref(false);
+            const style = ref("标准简洁");
+            const result = ref("");
+            const loading = ref(false);
+
+            // 处理文件选择
+            const handleFileUpload = (event) => {
+                selectedFile.value = event.target.files[0];
+                result.value = ""; // 清空旧结果
+            };
+
+            // Markdown 解析
+            const parsedResult = computed(() => {
+                return result.value ? marked.parse(result.value) : "";
+            });
+
+            // 判断结果来源 (用于展示 MD5 命中标记)
+            const resultFrom = computed(() => {
+                if (!result.value) return "";
+                if (result.value.includes("【⚡️ 极速响应")) return "⚡️ 来自缓存 (MD5命中)";
+                return useCloud.value ? "☁️ 云端 DeepSeek" : "💻 本地 Qwen";
+            });
+
+            // 提交表单
+            const submit = async () => {
+                if (!selectedFile.value) return;
+
+                loading.value = true;
+                result.value = ""; // 清空
+
+                const formData = new FormData();
+                formData.append("file", selectedFile.value);
+                formData.append("useCloud", useCloud.value);
+                formData.append("style", style.value);
+
+                try {
+                    const response = await fetch('/api/doc/summary', {
+                        method: 'POST',
+                        body: formData
+                    });
+
+                    if (response.ok) {
+                        const text = await response.text();
+                        result.value = text;
+                    } else {
+                        result.value = "**错误：** " + await response.text();
+                    }
+                } catch (error) {
+                    result.value = "**网络错误：** 请求失败，请检查后端是否启动。";
+                } finally {
+                    loading.value = false;
+                }
+            };
+
+            return {
+                selectedFile, useCloud, style, result, loading, parsedResult, resultFrom,
+                handleFileUpload, submit
+            };
+        }
+    }).mount('#app');
+</script>
+</body>
+</html>
