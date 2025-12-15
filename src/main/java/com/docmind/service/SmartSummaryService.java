@@ -9,10 +9,13 @@ import org.springframework.ai.reader.tika.TikaDocumentReader;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.core.io.InputStreamResource;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
+import reactor.core.publisher.Flux;
 
 import java.io.IOException;
+import java.util.List;
 import java.util.Optional;
 
 @Service
@@ -35,7 +38,7 @@ public class SmartSummaryService {
         this.cloudChatModel = cloudChatModel;
     }
 
-    public String generateSummary(MultipartFile file, boolean useCloud, String style) throws IOException {
+    public Flux<String> generateSummaryStream(MultipartFile file, boolean useCloud, String style) throws IOException {
 
         // 1. 计算 MD5
         String md5 = DigestUtils.md5Hex(file.getInputStream());
@@ -49,7 +52,7 @@ public class SmartSummaryService {
 
         if (cache.isPresent()) {
             log.info("🔥 命中精确缓存！直接返回。");
-            return cache.get().getSummary();
+            return Flux.just(cache.get().getSummary());
         }
 
         // --- 缓存未命中，开始 AI 处理 ---
@@ -69,24 +72,54 @@ public class SmartSummaryService {
                 %s
                 """, style, content);
 
-        String summary;
-        if (useCloud) {
-            summary = cloudChatModel.call(promptText);
-        } else {
-            summary = localChatModel.call(promptText);
-        }
+        ChatModel targetModel = useCloud ? cloudChatModel : localChatModel;
 
-        // 数据存库
-        DocumentRecord record = new DocumentRecord(
-                file.getOriginalFilename(),
-                md5,
-                summary,
-                currentModelName,
-                style
-        );
-        documentRepository.save(record);
-        log.info("✅ 结果已保存 (包含风格信息)");
+        // 收集完整流内容存储到数据库
+        StringBuilder fullContentBuilder = new StringBuilder();
 
-        return summary;
+        return targetModel.stream(promptText)
+                .doOnNext(chunk -> {
+                    // 每次收到一个片段(chunk)，就拼接到 StringBuilder 中
+                    if (chunk != null) {
+                        fullContentBuilder.append(chunk);
+                    }
+                })
+                .doOnComplete(() -> {
+                    // 流结束时，保存到数据库
+                    String finalSummary = fullContentBuilder.toString();
+                    if (!finalSummary.isBlank()) {
+                        DocumentRecord record = new DocumentRecord(
+                                file.getOriginalFilename(),
+                                md5,
+                                finalSummary,
+                                currentModelName,
+                                style
+                        );
+                        documentRepository.save(record);
+                        log.info("✅ 流式生成结束，结果已保存到数据库");
+                    }
+                })
+                .doOnError(e -> log.error("❌ 流式生成出错", e));
     }
+
+    /**
+     * 获取历史记录 (支持筛选)
+     * @param filterType 筛选类型: "local", "cloud", 或 null/空 (表示全部)
+     */
+    public List<DocumentRecord> getHistory(String filterType) {
+        // 默认按创建时间倒序
+        Sort sort = Sort.by(Sort.Direction.DESC, "createTime");
+
+        if ("local".equals(filterType)) {
+            // 筛选本地模型 (关键词 Local)
+            return documentRepository.findByModelUsedContaining("Local", sort);
+        } else if ("cloud".equals(filterType)) {
+            // 筛选云端模型 (关键词 DeepSeek)
+            return documentRepository.findByModelUsedContaining("DeepSeek", sort);
+        } else {
+            // 查询全部
+            return documentRepository.findAll(sort);
+        }
+    }
+
 }

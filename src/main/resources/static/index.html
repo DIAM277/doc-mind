@@ -7,92 +7,117 @@
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/dayjs@1/dayjs.min.js"></script>
 
     <style>
         .markdown-body h1 { font-size: 1.5em; font-weight: bold; margin-top: 1em; margin-bottom: 0.5em; }
         .markdown-body h2 { font-size: 1.25em; font-weight: bold; margin-top: 1em; margin-bottom: 0.5em; }
         .markdown-body ul { list-style-type: disc; padding-left: 1.5em; margin-bottom: 1em; }
         .markdown-body p { margin-bottom: 1em; line-height: 1.6; }
-        .markdown-body strong { color: #2563eb; } /* 重点文字标蓝 */
+        .markdown-body strong { color: #2563eb; }
+        /* 滚动条美化 */
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-thumb { background-color: #cbd5e1; border-radius: 3px; }
     </style>
 </head>
 <body class="bg-gray-100 h-screen flex flex-col items-center">
 
-<div id="app" class="w-full max-w-6xl p-6 h-full flex flex-col">
-    <header class="mb-6 flex justify-between items-center">
+<div id="app" class="w-full max-w-7xl p-6 h-full flex flex-col">
+    <header class="mb-4 flex justify-between items-center">
         <h1 class="text-3xl font-bold text-gray-800">🧠 DocMind <span class="text-blue-600 text-lg">智能文档摘要</span></h1>
-        <span class="text-gray-500 text-sm">基于 Spring AI + DeepSeek/Qwen</span>
+        <div class="text-sm text-gray-500">基于 Spring AI + DeepSeek/Qwen</div>
     </header>
 
     <div class="flex flex-1 gap-6 overflow-hidden">
 
-        <div class="w-1/3 bg-white p-6 rounded-xl shadow-lg flex flex-col gap-6">
+        <div class="w-1/3 flex flex-col gap-4">
 
-            <div>
-                <label class="block text-sm font-medium text-gray-700 mb-2">📄 上传文档 (PDF/Word/TXT)</label>
-                <div class="border-2 border-dashed border-gray-300 rounded-lg p-6 text-center hover:border-blue-500 transition cursor-pointer relative">
-                    <input type="file" @change="handleFileUpload" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer">
-                    <div v-if="!selectedFile" class="text-gray-400">
-                        <p>点击或拖拽文件到这里</p>
+            <div class="bg-white p-6 rounded-xl shadow-lg flex flex-col gap-5 shrink-0">
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">📄 上传文档</label>
+                    <div class="border-2 border-dashed border-gray-300 rounded-lg p-4 text-center hover:border-blue-500 transition cursor-pointer relative bg-gray-50">
+                        <input type="file" @change="handleFileUpload" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer">
+                        <div v-if="!selectedFile" class="text-gray-400 text-sm">点击选择文件 (PDF/Word/TXT)</div>
+                        <div v-else class="text-blue-600 font-semibold text-sm truncate">{{ selectedFile.name }}</div>
                     </div>
-                    <div v-else class="text-blue-600 font-semibold">
-                        已选择: {{ selectedFile.name }}
+                </div>
+
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">🤖 模型</label>
+                        <select v-model="useCloud" class="w-full border rounded p-2 text-sm">
+                            <option :value="false">💻 本地 Qwen</option>
+                            <option :value="true">☁️ 云端 DeepSeek</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700 mb-1">🎨 风格</label>
+                        <select v-model="style" class="w-full border rounded p-2 text-sm">
+                            <option value="标准简洁">标准简洁</option>
+                            <option value="学术严谨">学术严谨</option>
+                            <option value="幽默风趣">幽默风趣</option>
+                            <option value="列点形式 (Bullet Points)">列点清单</option>
+                        </select>
+                    </div>
+                </div>
+
+                <button @click="submit" :disabled="loading || !selectedFile"
+                        class="w-full bg-blue-600 text-white py-2 rounded-lg font-bold hover:bg-blue-700 transition disabled:bg-gray-400 flex justify-center items-center">
+                    <span v-if="loading">⏳ 生成中...</span>
+                    <span v-else>🚀 开始生成</span>
+                </button>
+            </div>
+
+            <div class="bg-white p-4 rounded-xl shadow-lg flex-1 overflow-hidden flex flex-col">
+                <div class="flex justify-between items-center mb-3 pb-2 border-b">
+                    <h3 class="font-bold text-gray-700">🕒 历史记录</h3>
+
+                    <select v-model="filterType" @change="loadHistory"
+                            class="text-xs border rounded px-1 py-0.5 bg-gray-50 text-gray-600 outline-none focus:border-blue-500">
+                        <option value="">全部</option>
+                        <option value="local">💻 本地</option>
+                        <option value="cloud">☁️ 云端</option>
+                    </select>
+                </div>
+
+                <div class="overflow-y-auto flex-1 space-y-2">
+                    <div v-if="historyList.length === 0" class="text-center text-gray-400 text-sm mt-4">暂无相关记录</div>
+
+                    <div v-for="item in historyList" :key="item.id" @click="viewHistory(item)"
+                         class="p-3 rounded-lg border hover:bg-blue-50 cursor-pointer transition group">
+                        <div class="flex justify-between items-start">
+                            <div class="font-medium text-gray-800 text-sm truncate w-32">{{ item.fileName }}</div>
+                            <span class="text-xs px-2 py-0.5 rounded-full whitespace-nowrap"
+                                  :class="item.modelUsed.includes('DeepSeek') ? 'bg-purple-100 text-purple-700' : 'bg-green-100 text-green-700'">
+                    {{ item.modelUsed.includes('DeepSeek') ? '云端' : '本地' }}
+                </span>
+                        </div>
+                        <div class="text-xs text-gray-400 mt-1 flex justify-between">
+                            <span>{{ formatDate(item.createTime) }}</span>
+                        </div>
                     </div>
                 </div>
             </div>
-
-            <div>
-                <label class="block text-sm font-medium text-gray-700 mb-2">🤖 选择模型</label>
-                <div class="flex bg-gray-100 p-1 rounded-lg">
-                    <button @click="useCloud = false"
-                            :class="{'bg-white shadow text-blue-600': !useCloud, 'text-gray-500': useCloud}"
-                            class="flex-1 py-2 rounded-md text-sm font-medium transition">
-                        💻 本地 Qwen (隐私)
-                    </button>
-                    <button @click="useCloud = true"
-                            :class="{'bg-white shadow text-purple-600': useCloud, 'text-gray-500': !useCloud}"
-                            class="flex-1 py-2 rounded-md text-sm font-medium transition">
-                        ☁️ 云端 DeepSeek (增强)
-                    </button>
-                </div>
-            </div>
-
-            <div>
-                <label class="block text-sm font-medium text-gray-700 mb-2">🎨 摘要风格</label>
-                <select v-model="style" class="w-full border-gray-300 rounded-md shadow-sm p-2 border focus:ring-blue-500 focus:border-blue-500">
-                    <option value="标准简洁">标准简洁</option>
-                    <option value="学术严谨">学术严谨 (适合论文)</option>
-                    <option value="幽默风趣">幽默风趣 (适合博客)</option>
-                    <option value="小学生都能看懂">简单易懂 (小白模式)</option>
-                    <option value="列点形式 (Bullet Points)">列点清单 (高效阅读)</option>
-                </select>
-            </div>
-
-            <button @click="submit" :disabled="loading || !selectedFile"
-                    class="w-full bg-blue-600 text-white py-3 rounded-lg font-bold hover:bg-blue-700 transition disabled:bg-gray-400 disabled:cursor-not-allowed flex justify-center items-center">
-                    <span v-if="loading">
-                        <svg class="animate-spin -ml-1 mr-3 h-5 w-5 text-white" fill="none" viewBox="0 0 24 24">
-                            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-                            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                        </svg>
-                        生成中...
-                    </span>
-                <span v-else>🚀 开始生成摘要</span>
-            </button>
         </div>
 
         <div class="w-2/3 bg-white p-6 rounded-xl shadow-lg flex flex-col overflow-hidden relative">
             <div class="flex justify-between items-center mb-4 border-b pb-2">
-                <h2 class="text-lg font-bold text-gray-700">📄 生成结果</h2>
-                <span v-if="resultFrom" class="text-xs px-2 py-1 bg-green-100 text-green-700 rounded-full border border-green-200">
+                <div class="flex items-center gap-2">
+                    <h2 class="text-lg font-bold text-gray-700">📄 摘要结果</h2>
+                    <span v-if="resultFrom" class="text-xs px-2 py-1 bg-gray-100 text-gray-600 rounded">
                         {{ resultFrom }}
                     </span>
+                </div>
+
+                <button v-if="result" @click="exportMarkdown"
+                        class="text-sm bg-gray-100 hover:bg-gray-200 text-gray-700 px-3 py-1 rounded flex items-center gap-1 transition">
+                    ⬇️ 导出 MD
+                </button>
             </div>
 
-            <div class="flex-1 overflow-y-auto markdown-body text-gray-800" v-html="parsedResult">
+            <div class="flex-1 overflow-y-auto markdown-body text-gray-800 pr-2" v-html="parsedResult">
                 <div v-if="!result" class="h-full flex flex-col justify-center items-center text-gray-400">
-                    <svg class="w-16 h-16 mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
-                    <p>请在左侧上传文档并点击生成</p>
+                    <p>👈 请在左侧上传文档生成摘要，或点击历史记录查看</p>
                 </div>
             </div>
         </div>
@@ -100,7 +125,7 @@
 </div>
 
 <script>
-    const { createApp, ref, computed } = Vue;
+    const { createApp, ref, computed, onMounted } = Vue;
 
     createApp({
         setup() {
@@ -109,31 +134,82 @@
             const style = ref("标准简洁");
             const result = ref("");
             const loading = ref(false);
+            const historyList = ref([]); // 历史记录数据
+            const currentFileName = ref("summary"); // 当前展示的文件名(用于导出)
 
             // 处理文件选择
             const handleFileUpload = (event) => {
-                selectedFile.value = event.target.files[0];
-                result.value = ""; // 清空旧结果
+                const file = event.target.files[0];
+                if(file) {
+                    selectedFile.value = file;
+                    currentFileName.value = file.name; // 记录文件名
+                    result.value = "";
+                }
             };
 
-            // Markdown 解析
-            const parsedResult = computed(() => {
-                return result.value ? marked.parse(result.value) : "";
-            });
+            const parsedResult = computed(() => result.value ? marked.parse(result.value) : "");
 
-            // 判断结果来源 (用于展示 MD5 命中标记)
             const resultFrom = computed(() => {
                 if (!result.value) return "";
-                if (result.value.includes("【⚡️ 极速响应")) return "⚡️ 来自缓存 (MD5命中)";
-                return useCloud.value ? "☁️ 云端 DeepSeek" : "💻 本地 Qwen";
+                if (loading.value) return "生成中...";
+                return "预览模式";
             });
 
-            // 提交表单
+            // 时间格式化
+            const formatDate = (timeStr) => {
+                return dayjs(timeStr).format('MM-DD HH:mm');
+            };
+
+            const filterType = ref("");
+            // 加载历史记录
+            const loadHistory = async () => {
+                try {
+                    // 构建带参数的 URL
+                    let url = '/api/doc/history';
+                    if (filterType.value) {
+                        url += `?type=${filterType.value}`;
+                    }
+
+                    const res = await fetch(url);
+                    if (res.ok) {
+                        historyList.value = await res.json();
+                    }
+                } catch (e) {
+                    console.error("加载历史失败", e);
+                }
+            };
+
+            // 🔥 新增：点击查看历史
+            const viewHistory = (item) => {
+                result.value = item.summary;
+                currentFileName.value = item.fileName; // 更新当前文件名用于导出
+                // 这里为了简单，不反向设置 selectedFile 等状态，仅展示结果
+            };
+
+            // 🔥 新增：导出功能 (纯前端实现)
+            const exportMarkdown = () => {
+                if (!result.value) return;
+                // 创建 Blob 对象
+                const blob = new Blob([result.value], { type: 'text/markdown;charset=utf-8;' });
+                const link = document.createElement('a');
+                const url = URL.createObjectURL(blob);
+
+                // 设置下载文件名 (原文件名_summary.md)
+                const safeName = currentFileName.value.replace(/\.[^/.]+$/, ""); // 去掉后缀
+                link.setAttribute('href', url);
+                link.setAttribute('download', `${safeName}_summary.md`);
+
+                // 触发点击
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+            };
+
+            // 提交 (流式) - 保持之前的逻辑
             const submit = async () => {
                 if (!selectedFile.value) return;
-
                 loading.value = true;
-                result.value = ""; // 清空
+                result.value = "";
 
                 const formData = new FormData();
                 formData.append("file", selectedFile.value);
@@ -141,27 +217,48 @@
                 formData.append("style", style.value);
 
                 try {
-                    const response = await fetch('/api/doc/summary', {
+                    // 假设这里已经按照之前的建议改成了 /api/doc/summary/stream
+                    // 并且 produces = TEXT_PLAIN_VALUE
+                    const response = await fetch('/api/doc/summary/stream', {
                         method: 'POST',
                         body: formData
                     });
 
-                    if (response.ok) {
-                        const text = await response.text();
-                        result.value = text;
-                    } else {
-                        result.value = "**错误：** " + await response.text();
+                    if(!response.ok) {
+                        result.value = "Error: " + response.statusText;
+                        loading.value = false;
+                        return;
                     }
+
+                    const reader = response.body.getReader();
+                    const decoder = new TextDecoder("utf-8");
+
+                    while (true) {
+                        const { done, value } = await reader.read();
+                        if (done) break;
+                        const chunk = decoder.decode(value, { stream: true });
+                        result.value += chunk;
+                    }
+
+                    // 生成完成后，自动刷新一下历史记录，把刚生成的加进去
+                    loadHistory();
+
                 } catch (error) {
-                    result.value = "**网络错误：** 请求失败，请检查后端是否启动。";
+                    result.value = "请求失败";
                 } finally {
                     loading.value = false;
                 }
             };
 
+            // 页面加载时获取一次历史
+            onMounted(() => {
+                loadHistory();
+            });
+
             return {
-                selectedFile, useCloud, style, result, loading, parsedResult, resultFrom,
-                handleFileUpload, submit
+                selectedFile, useCloud, style, result, loading,
+                parsedResult, resultFrom, historyList,
+                handleFileUpload, submit, formatDate, filterType, loadHistory, viewHistory, exportMarkdown
             };
         }
     }).mount('#app');

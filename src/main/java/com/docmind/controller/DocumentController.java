@@ -1,10 +1,16 @@
 package com.docmind.controller;
 
+import com.docmind.entity.DocumentRecord;
 import com.docmind.service.SmartSummaryService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
+import reactor.core.publisher.Flux;
+
+import java.io.IOException;
+import java.util.List;
 
 @RestController
 @RequestMapping("/api/doc")
@@ -15,31 +21,28 @@ public class DocumentController {
     private SmartSummaryService smartSummaryService;
 
     /**
-     * 文档摘要接口
-     * 请求方式: POST
-     * 参数: file (文件), useCloud (是否用云端), style (风格)
+     * 流式摘要接口
+     * produces = MediaType.TEXT_EVENT_STREAM_VALUE (告诉浏览器这是流)
      */
-    @PostMapping("/summary")
-    public ResponseEntity<String> generateSummary(
+    @PostMapping(value = "/summary/stream", produces = MediaType.TEXT_PLAIN_VALUE)
+    public Flux<String> generateSummaryStream(
             @RequestParam("file") MultipartFile file,
             @RequestParam(value = "useCloud", defaultValue = "false") boolean useCloud,
             @RequestParam(value = "style", defaultValue = "标准") String style
+    ) throws IOException {
+
+        // 直接返回 Service 层的 Flux
+        return smartSummaryService.generateSummaryStream(file, useCloud, style);
+    }
+
+    /**
+     * 获取历史记录
+     * 参数: type (可选) -> "local" 或 "cloud"
+     */
+    @GetMapping("/history")
+    public ResponseEntity<List<DocumentRecord>> getHistory(
+            @RequestParam(value = "type", required = false) String type
     ) {
-        try {
-            if (file.isEmpty()) {
-                return ResponseEntity.badRequest().body("请先上传文件！");
-            }
-
-            // 调用核心业务逻辑
-            String summary = smartSummaryService.generateSummary(file, useCloud, style);
-            
-            // 返回成功结果 (200 OK)
-            return ResponseEntity.ok(summary);
-
-        } catch (Exception e) {
-            e.printStackTrace();
-            // 返回错误信息 (500 Error)
-            return ResponseEntity.internalServerError().body("生成失败: " + e.getMessage());
-        }
+        return ResponseEntity.ok(smartSummaryService.getHistory(type));
     }
 }
