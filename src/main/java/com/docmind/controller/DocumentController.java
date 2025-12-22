@@ -22,7 +22,6 @@ public class DocumentController {
 
     /**
      * 流式摘要接口
-     * produces = MediaType.TEXT_EVENT_STREAM_VALUE (告诉浏览器这是流)
      */
     @PostMapping(value = "/summary/stream", produces = MediaType.TEXT_PLAIN_VALUE)
     public Flux<String> generateSummaryStream(
